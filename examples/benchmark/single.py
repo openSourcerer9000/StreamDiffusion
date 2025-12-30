@@ -1,6 +1,7 @@
 import io
 import os
 import sys
+import time
 from typing import List, Literal, Optional, Dict
 
 import fire
@@ -13,6 +14,7 @@ from tqdm import tqdm
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from utils.wrapper import StreamDiffusionWrapper
+from streamdiffusion.device_utils import get_backend
 
 
 def download_image(url: str):
@@ -112,17 +114,29 @@ def run(
 
     results = []
 
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
+    backend = get_backend()
+    use_cuda_timing = backend is torch.cuda
+    if use_cuda_timing:
+        start = torch.cuda.Event(enable_timing=True)
+        end = torch.cuda.Event(enable_timing=True)
 
     for _ in tqdm(range(iterations)):
-        start.record()
+        if use_cuda_timing:
+            start.record()
+        else:
+            start_time = time.perf_counter()
         image_tensor = stream.preprocess_image(downloaded_image)
         stream(image=image_tensor)
-        end.record()
+        if use_cuda_timing:
+            end.record()
 
-        torch.cuda.synchronize()
-        results.append(start.elapsed_time(end))
+        if use_cuda_timing:
+            backend.synchronize()
+            results.append(start.elapsed_time(end))
+        else:
+            if backend is not None:
+                backend.synchronize()
+            results.append((time.perf_counter() - start_time) * 1000)
 
     print(f"Average time: {sum(results) / len(results)}ms")
     print(f"Average FPS: {1000 / (sum(results) / len(results))}")

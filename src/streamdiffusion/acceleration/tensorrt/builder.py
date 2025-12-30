@@ -10,6 +10,9 @@ from .utilities import (
     export_onnx,
     optimize_onnx,
 )
+from streamdiffusion.device_utils import get_backend
+
+backend = get_backend()
 
 
 def create_onnx_path(name, onnx_dir, opt=True):
@@ -62,7 +65,8 @@ class EngineBuilder:
             )
             del self.network
             gc.collect()
-            torch.cuda.empty_cache()
+            if backend is not None:
+                backend.empty_cache()
         if not force_onnx_optimize and os.path.exists(onnx_opt_path):
             print(f"Found cached model: {onnx_opt_path}")
         else:
@@ -91,4 +95,5 @@ class EngineBuilder:
             )
 
         gc.collect()
-        torch.cuda.empty_cache()
+        if backend is not None:
+            backend.empty_cache()

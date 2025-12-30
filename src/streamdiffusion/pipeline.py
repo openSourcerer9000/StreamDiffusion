@@ -11,6 +11,9 @@ from diffusers.pipelines.stable_diffusion.pipeline_stable_diffusion_img2img impo
 )
 
 from streamdiffusion.image_filter import SimilarImageFilter
+from streamdiffusion.device_utils import get_backend
+
+backend = get_backend()
 
 
 class StreamDiffusion:
@@ -440,9 +443,13 @@ class StreamDiffusion:
     def __call__(
         self, x: Union[torch.Tensor, PIL.Image.Image, np.ndarray] = None
     ) -> torch.Tensor:
-        start = torch.cuda.Event(enable_timing=True)
-        end = torch.cuda.Event(enable_timing=True)
-        start.record()
+        use_cuda_timing = backend is torch.cuda
+        if use_cuda_timing:
+            start = torch.cuda.Event(enable_timing=True)
+            end = torch.cuda.Event(enable_timing=True)
+            start.record()
+        else:
+            start_time = time.perf_counter()
         if x is not None:
             x = self.image_processor.preprocess(x, self.height, self.width).to(
                 device=self.device, dtype=self.dtype
@@ -462,9 +469,14 @@ class StreamDiffusion:
         x_output = self.decode_image(x_0_pred_out).detach().clone()
 
         self.prev_image_result = x_output
-        end.record()
-        torch.cuda.synchronize()
-        inference_time = start.elapsed_time(end) / 1000
+        if use_cuda_timing:
+            end.record()
+            backend.synchronize()
+            inference_time = start.elapsed_time(end) / 1000
+        else:
+            if backend is not None:
+                backend.synchronize()
+            inference_time = time.perf_counter() - start_time
         self.inference_time_ema = 0.9 * self.inference_time_ema + 0.1 * inference_time
         return x_output
 

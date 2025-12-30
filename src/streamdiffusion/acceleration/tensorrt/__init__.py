@@ -12,6 +12,9 @@ from ...pipeline import StreamDiffusion
 from .builder import EngineBuilder, create_onnx_path
 from .engine import AutoencoderKLEngine, UNet2DConditionModelEngine
 from .models import VAE, BaseModel, UNet, VAEEncoder
+from streamdiffusion.device_utils import get_backend
+
+backend = get_backend()
 
 
 class TorchVAEEncoder(torch.nn.Module):
@@ -105,7 +108,8 @@ def accelerate_with_tensorrt(
     vae.to(torch.device("cpu"))
 
     gc.collect()
-    torch.cuda.empty_cache()
+    if backend is not None:
+        backend.empty_cache()
 
     onnx_dir = os.path.join(engine_dir, "onnx")
     os.makedirs(onnx_dir, exist_ok=True)
@@ -183,6 +187,7 @@ def accelerate_with_tensorrt(
     setattr(stream.vae, "dtype", vae_dtype)
 
     gc.collect()
-    torch.cuda.empty_cache()
+    if backend is not None:
+        backend.empty_cache()
 
     return stream

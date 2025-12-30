@@ -20,6 +20,7 @@ from config import config, Args
 from util import pil_to_frame, bytes_to_pil
 from connection_manager import ConnectionManager, ServerFullException
 from img2img import Pipeline
+from streamdiffusion.device_utils import getDevice
 
 # fix mime error on windows
 mimetypes.add_type("application/javascript", ".js")
@@ -158,7 +159,7 @@ class App:
         )
 
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+device = getDevice()
 torch_dtype = torch.float16
 pipeline = Pipeline(config, device, torch_dtype)
 app = App(config, pipeline).app

@@ -39,6 +39,10 @@ from polygraphy.backend.trt import (
     network_from_onnx_path,
     save_engine,
 )
+
+from streamdiffusion.device_utils import get_backend
+
+backend = get_backend()
 from polygraphy.backend.trt import util as trt_util
 
 from .models import CLIP, VAE, BaseModel, UNet, VAEEncoder
@@ -426,7 +430,8 @@ def export_onnx(
         )
     del model
     gc.collect()
-    torch.cuda.empty_cache()
+    if backend is not None:
+        backend.empty_cache()
 
 
 def optimize_onnx(
@@ -438,4 +443,5 @@ def optimize_onnx(
     onnx.save(onnx_opt_graph, onnx_opt_path)
     del onnx_opt_graph
     gc.collect()
-    torch.cuda.empty_cache()
+    if backend is not None:
+        backend.empty_cache()
