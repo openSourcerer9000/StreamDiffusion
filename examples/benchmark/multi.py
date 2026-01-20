@@ -16,6 +16,7 @@ from streamdiffusion.image_utils import postprocess_image
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from streamdiffusion import StreamDiffusionWrapper
+from streamdiffusion.device_utils import get_backend
 
 
 def _postprocess_image(queue: Queue) -> None:
@@ -127,16 +128,28 @@ def run(
 
     results = []
 
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
+    backend = get_backend()
+    use_cuda_timing = backend is torch.cuda
+    if use_cuda_timing:
+        start = torch.cuda.Event(enable_timing=True)
+        end = torch.cuda.Event(enable_timing=True)
     for _ in tqdm(range(iterations)):
-        start.record()
+        if use_cuda_timing:
+            start.record()
+        else:
+            start_time = time.perf_counter()
         out_tensor = stream.stream(image_tensor).cpu()
         queue.put(out_tensor)
-        end.record()
+        if use_cuda_timing:
+            end.record()
 
-        torch.cuda.synchronize()
-        results.append(start.elapsed_time(end))
+        if use_cuda_timing:
+            backend.synchronize()
+            results.append(start.elapsed_time(end))
+        else:
+            if backend is not None:
+                backend.synchronize()
+            results.append((time.perf_counter() - start_time) * 1000)
 
     print(f"Average time: {sum(results) / len(results)}ms")
     print(f"Average FPS: {1000 / (sum(results) / len(results))}")

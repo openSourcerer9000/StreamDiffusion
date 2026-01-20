@@ -4,6 +4,8 @@ from typing import List, Literal
 import torch
 import os
 
+from src.streamdiffusion.device_utils import getDevice
+
 SAFETY_CHECKER = os.environ.get("SAFETY_CHECKER", "False") == "True"
 
 
@@ -34,7 +36,7 @@ class Config:
     # TinyVAE model
     vae_id: str = os.environ.get("VAE", "madebyollin/taesd")
     # Device to use
-    device: torch.device = torch.device("cuda")
+    device: torch.device = getDevice()
     # Data type
     dtype: torch.dtype = torch.float16
     # acceleration

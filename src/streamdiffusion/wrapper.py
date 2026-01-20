@@ -10,13 +10,16 @@ from diffusers import AutoencoderTiny, StableDiffusionPipeline, StableDiffusionX
 from .pipeline import StreamDiffusion
 from .model_detection import detect_model
 from .image_utils import postprocess_image
+from .device_utils import getDevice, get_backend
 
 import logging
 logger = logging.getLogger(__name__)
 
 torch.set_grad_enabled(False)
-torch.backends.cuda.matmul.allow_tf32 = True
-torch.backends.cudnn.allow_tf32 = True
+if torch.cuda.is_available():
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+backend = get_backend()
 
 
 class StreamDiffusionWrapper:
@@ -77,7 +80,7 @@ class StreamDiffusionWrapper:
         output_type: Literal["pil", "pt", "np", "latent"] = "pil",
         lcm_lora_id: Optional[str] = None,
         vae_id: Optional[str] = None,
-        device: Literal["cpu", "cuda"] = "cuda",
+        device: Optional[Union[str, torch.device]] = None,
         dtype: torch.dtype = torch.float16,
         frame_buffer_size: int = 1,
         width: int = 512,
@@ -140,8 +143,8 @@ class StreamDiffusionWrapper:
             The vae_id to load, by default None.
             If None, the default TinyVAE
             ("madebyollin/taesd") will be used.
-        device : Literal["cpu", "cuda"], optional
-            The device to use for inference, by default "cuda".
+        device : Optional[Union[str, torch.device]], optional
+            The device to use for inference ("cpu", "cuda", "mps"), by default the best available device.
         dtype : torch.dtype, optional
             The dtype for inference, by default torch.float16.
         frame_buffer_size : int, optional
@@ -230,7 +233,7 @@ class StreamDiffusionWrapper:
                     "img2img mode must use denoising batch for now."
                 )
 
-        self.device = device
+        self.device = self._normalize_device(device)
         self.dtype = dtype
         self.width = width
         self.height = height
@@ -967,8 +970,9 @@ class StreamDiffusionWrapper:
             logger.warning(f"GPU cleanup warning: {e}")
         
         # Reset CUDA context to prevent corruption from previous runs
-        torch.cuda.empty_cache()
-        torch.cuda.synchronize()
+        if backend is not None:
+            backend.empty_cache()
+            backend.synchronize()
         # Force CUDA context reset by creating and destroying a small tensor
         temp_tensor = torch.zeros(1, device=self.device)
         del temp_tensor
@@ -1012,7 +1016,7 @@ class StreamDiffusionWrapper:
         for method, method_name in loading_methods:
             try:
                 logger.info(f"_load_model: Attempting to load with {method_name}...")
-                pipe = method(model_id_or_path).to(dtype=self.dtype)
+                pipe = method(model_id_or_path).to(device=self.device, dtype=self.dtype)
                 logger.info(f"_load_model: Successfully loaded using {method_name}")
                 
                 # Verify that we have the right pipeline type for SDXL models
@@ -1021,7 +1025,7 @@ class StreamDiffusionWrapper:
                     # Try to explicitly load with SDXL pipeline instead
                     try:
                         logger.info(f"_load_model: Retrying with StableDiffusionXLPipeline...")
-                        pipe = StableDiffusionXLPipeline.from_single_file(model_id_or_path).to(dtype=self.dtype)
+                        pipe = StableDiffusionXLPipeline.from_single_file(model_id_or_path).to(device=self.device, dtype=self.dtype)
                         logger.info(f"_load_model: Successfully loaded using SDXL pipeline on retry")
                     except Exception as retry_error:
                         logger.warning(f"_load_model: SDXL pipeline retry failed: {retry_error}")
@@ -1096,17 +1100,27 @@ class StreamDiffusionWrapper:
 
         if use_tiny_vae:
             if vae_id is not None:
-                stream.vae = AutoencoderTiny.from_pretrained(vae_id).to(dtype=pipe.dtype)
+                stream.vae = AutoencoderTiny.from_pretrained(vae_id).to(
+                    device=self.device, dtype=pipe.dtype
+                )
             else:
                 # Use TAESD XL for SDXL models, regular TAESD for SD 1.5
                 taesd_model = "madebyollin/taesdxl" if is_sdxl else "madebyollin/taesd"
-                stream.vae = AutoencoderTiny.from_pretrained(taesd_model).to(dtype=pipe.dtype)
+                stream.vae = AutoencoderTiny.from_pretrained(taesd_model).to(
+                    device=self.device, dtype=pipe.dtype
+                )
     
 
         try:
             if acceleration == "xformers":
-                stream.pipe.enable_xformers_memory_efficient_attention()
+                try:
+                    stream.pipe.enable_xformers_memory_efficient_attention()
+                except Exception:
+                    logger.warning("xFormers acceleration failed. Falling back to normal mode.")
+                    acceleration = "none"
             if acceleration == "tensorrt":
+                if backend is not torch.cuda:
+                    raise RuntimeError("TensorRT acceleration requires CUDA.")
                 from polygraphy import cuda
                 from streamdiffusion.acceleration.tensorrt import TorchVAEEncoder
                 from streamdiffusion.acceleration.tensorrt.runtime_engines.unet_engine import AutoencoderKLEngine, NSFWDetectorEngine
@@ -1571,7 +1585,7 @@ class StreamDiffusionWrapper:
                 if self.use_safety_checker or safety_checker_engine_exists:
                     if not safety_checker_engine_exists:
                         from transformers import AutoModelForImageClassification
-                        self.safety_checker = AutoModelForImageClassification.from_pretrained(safety_checker_model_id).to("cuda")
+                        self.safety_checker = AutoModelForImageClassification.from_pretrained(safety_checker_model_id).to(self.device)
 
                         safety_checker_model = NSFWDetector(
                             device=self.device,
@@ -2007,17 +2021,19 @@ class StreamDiffusionWrapper:
         for i in range(3):
             gc.collect()
         
-        # Clear CUDA cache and cleanup IPC handles
-        torch.cuda.empty_cache()
-        torch.cuda.synchronize()
-        
-        # Force additional memory cleanup
-        torch.cuda.ipc_collect()
-        
-        # Get memory info
-        allocated = torch.cuda.memory_allocated() / (1024**3)  # GB
-        cached = torch.cuda.memory_reserved() / (1024**3)     # GB
-        logger.info(f"   GPU Memory after cleanup: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
+        # Clear device cache and cleanup IPC handles
+        if backend is not None:
+            backend.empty_cache()
+            backend.synchronize()
+
+        # Force additional memory cleanup (CUDA only)
+        if backend is torch.cuda:
+            torch.cuda.ipc_collect()
+            allocated = torch.cuda.memory_allocated() / (1024**3)  # GB
+            cached = torch.cuda.memory_reserved() / (1024**3)     # GB
+            logger.info(f"   GPU Memory after cleanup: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
+        else:
+            logger.info("   GPU Memory after cleanup: skipped (non-CUDA backend)")
         
         logger.info("   Enhanced GPU memory cleanup complete")
 
@@ -2117,7 +2133,10 @@ class StreamDiffusionWrapper:
         
         logger.info("   Next model load will rebuild engines with these smaller settings")
 
-
-
-
-
+    @staticmethod
+    def _normalize_device(device: Optional[Union[str, torch.device]]) -> torch.device:
+        if device is None:
+            return getDevice()
+        if isinstance(device, torch.device):
+            return device
+        return torch.device(device)

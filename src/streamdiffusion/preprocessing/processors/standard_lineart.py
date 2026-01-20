@@ -7,6 +7,7 @@ from .base import BasePreprocessor
 import torch
 import torch.nn.functional as F
 
+from streamdiffusion.device_utils import getDevice
 
 class StandardLineartPreprocessor(BasePreprocessor):
     """
@@ -66,7 +67,7 @@ class StandardLineartPreprocessor(BasePreprocessor):
         )
         
         # Initialize GPU device
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = getDevice()
     
     def _gaussian_kernel(self, kernel_size: int, sigma: float, device=None) -> torch.Tensor:
         """Create 2D Gaussian kernel - based on existing codebase pattern"""

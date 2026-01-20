@@ -94,6 +94,11 @@ def create_wrapper_from_config(config: Dict[str, Any], **overrides) -> Any:
 def _extract_wrapper_params(config: Dict[str, Any]) -> Dict[str, Any]:
     """Extract parameters for StreamDiffusionWrapper.__init__() from config"""
     import torch
+    from streamdiffusion.device_utils import getDevice
+
+    device_value = config.get('device')
+    if device_value is None:
+        device_value = getDevice()
     param_map = {
         'model_id_or_path': config.get('model_id', 'stabilityai/sd-turbo'),
         't_index_list': config.get('t_index_list', [0, 16, 32, 45]),
@@ -102,7 +107,7 @@ def _extract_wrapper_params(config: Dict[str, Any]) -> Dict[str, Any]:
         'output_type': config.get('output_type', 'pil'),
         'lcm_lora_id': config.get('lcm_lora_id'),
         'vae_id': config.get('vae_id'),
-        'device': config.get('device', 'cuda'),
+        'device': device_value,
         'dtype': _parse_dtype(config.get('dtype', 'float16')),
         'frame_buffer_size': config.get('frame_buffer_size', 1),
         'width': config.get('width', 512),
@@ -483,4 +488,3 @@ def _validate_config(config: Dict[str, Any]) -> None:
         normalize_seed_weights = config['normalize_seed_weights']
         if not isinstance(normalize_seed_weights, bool):
             raise ValueError("_validate_config: 'normalize_seed_weights' must be a boolean value")
-

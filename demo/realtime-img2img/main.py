@@ -24,6 +24,7 @@ from util import pil_to_frame, pt_to_frame, bytes_to_pil, bytes_to_pt
 from connection_manager import ConnectionManager, ServerFullException
 from img2img import Pipeline
 from input_control import InputManager, GamepadInput
+from src.streamdiffusion.device_utils import getDevice, get_backend
 
 # fix mime error on windows
 mimetypes.add_type("application/javascript", ".js")
@@ -830,7 +831,7 @@ class App:
     def _create_pipeline(self):
         """Create pipeline using AppState as single source of truth"""
         logger.info("_create_pipeline: Creating pipeline using AppState as single source of truth")
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = getDevice()
         torch_dtype = torch.float16
         
         # Generate pipeline config from AppState - SINGLE SOURCE OF TRUTH
@@ -915,7 +916,9 @@ class App:
             if hasattr(pipeline, 'cleanup'):
                 pipeline.cleanup()
             del pipeline
-            torch.cuda.empty_cache()
+            backend = get_backend()
+            if backend is not None:
+                backend.empty_cache()
         except Exception as e:
             logging.exception(f"_cleanup_pipeline: Error during cleanup: {e}")
 

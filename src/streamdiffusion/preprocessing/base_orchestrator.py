@@ -5,7 +5,10 @@ import numpy as np
 import concurrent.futures
 import logging
 
+from streamdiffusion.device_utils import getDevice, get_backend
+
 logger = logging.getLogger(__name__)
+backend = get_backend()
 
 # Type variables for generic orchestrator
 T = TypeVar('T')  # Input type (e.g., ControlImage for preprocessing)
@@ -24,8 +27,13 @@ class BaseOrchestrator(Generic[T, R], ABC):
         R: Result type returned from processing operations
     """
     
-    def __init__(self, device: str = "cuda", dtype: torch.dtype = torch.float16, max_workers: int = 4, timeout_ms: float = 10.0, pipeline_ref: Optional[Any] = None):
-        self.device = device
+    def __init__(self, device: Optional[Union[str, torch.device]] = None, dtype: torch.dtype = torch.float16, max_workers: int = 4, timeout_ms: float = 10.0, pipeline_ref: Optional[Any] = None):
+        if device is None:
+            self.device = getDevice()
+        elif isinstance(device, torch.device):
+            self.device = device
+        else:
+            self.device = torch.device(device)
         self.dtype = dtype
         self.timeout_ms = timeout_ms
         self.pipeline_ref = pipeline_ref
@@ -37,8 +45,8 @@ class BaseOrchestrator(Generic[T, R], ABC):
         
         # CUDA stream for background processing to avoid GPU contention
         self._background_stream = None
-        device_str = str(device)
-        if device_str.startswith("cuda") and torch.cuda.is_available():
+        device_str = str(self.device)
+        if backend is torch.cuda and device_str.startswith("cuda"):
             self._background_stream = torch.cuda.Stream()
     
 
@@ -51,7 +59,8 @@ class BaseOrchestrator(Generic[T, R], ABC):
         # Cleanup CUDA stream if it exists
         if hasattr(self, '_background_stream') and self._background_stream is not None:
             # Synchronize the stream before cleanup
-            torch.cuda.synchronize()
+            if backend is not None:
+                backend.synchronize()
             self._background_stream = None
     
     def __del__(self):
@@ -199,7 +208,7 @@ class BaseOrchestrator(Generic[T, R], ABC):
         Returns:
             The original stream to restore later, or None if no background stream
         """
-        if self._background_stream is not None:
+        if backend is torch.cuda and self._background_stream is not None:
             original_stream = torch.cuda.current_stream()
             torch.cuda.set_stream(self._background_stream)
             return original_stream
@@ -212,5 +221,5 @@ class BaseOrchestrator(Generic[T, R], ABC):
         Args:
             original_stream: The stream to restore, or None to do nothing
         """
-        if self._background_stream is not None and original_stream is not None:
+        if backend is torch.cuda and self._background_stream is not None and original_stream is not None:
             torch.cuda.set_stream(original_stream)

@@ -13,6 +13,7 @@ from streamdiffusion.preprocessing.preprocessing_orchestrator import (
     PreprocessingOrchestrator,
 )
 from streamdiffusion.preprocessing.orchestrator_user import OrchestratorUser
+from streamdiffusion.device_utils import getDevice
 
 
 @dataclass
@@ -35,8 +36,13 @@ class ControlNetModule(OrchestratorUser):
     - Do not alter the wrapper or pipeline call sites (registration happens via install())
     """
 
-    def __init__(self, device: str = "cuda", dtype: torch.dtype = torch.float16) -> None:
-        self.device = device
+    def __init__(self, device: Optional[Union[str, torch.device]] = None, dtype: torch.dtype = torch.float16) -> None:
+        if device is None:
+            self.device = getDevice()
+        elif isinstance(device, torch.device):
+            self.device = device
+        else:
+            self.device = torch.device(device)
         self.dtype = dtype
 
         self.controlnets: List[Optional[ControlNetModel]] = []
@@ -623,6 +629,5 @@ class ControlNetModule(OrchestratorUser):
             logger.error(f"ControlNetModule: failed to load model '{model_id}': {e}")
             logger.error(traceback.format_exc())
             raise
-
 
 

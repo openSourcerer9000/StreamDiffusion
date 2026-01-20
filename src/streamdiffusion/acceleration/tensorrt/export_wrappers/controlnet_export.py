@@ -1,5 +1,7 @@
 import torch
 
+from streamdiffusion.device_utils import getDevice
+
 class SDXLControlNetExportWrapper(torch.nn.Module):
     """Wrapper for SDXL ControlNet models to handle added_cond_kwargs properly during ONNX export"""
     
@@ -15,7 +17,7 @@ class SDXLControlNetExportWrapper(torch.nn.Module):
             try:
                 self.device = next(controlnet_model.parameters()).device
             except:
-                self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+                self.device = getDevice()
         
         if hasattr(controlnet_model, 'dtype'):
             self.dtype = controlnet_model.dtype

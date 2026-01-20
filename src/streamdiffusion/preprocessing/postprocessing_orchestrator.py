@@ -14,7 +14,7 @@ class PostprocessingOrchestrator(BaseOrchestrator[torch.Tensor, torch.Tensor]):
     that are applied to generated images after diffusion.
     """
     
-    def __init__(self, device: str = "cuda", dtype: torch.dtype = torch.float16, max_workers: int = 4, pipeline_ref: Optional[Any] = None):
+    def __init__(self, device: Optional[Union[str, torch.device]] = None, dtype: torch.dtype = torch.float16, max_workers: int = 4, pipeline_ref: Optional[Any] = None):
         # Postprocessing: 50ms timeout for quality-critical operations like upscaling
         super().__init__(device, dtype, max_workers, timeout_ms=20.0, pipeline_ref=pipeline_ref)
         
@@ -241,4 +241,3 @@ class PostprocessingOrchestrator(BaseOrchestrator[torch.Tensor, torch.Tensor]):
         self._last_input_tensor = None
         self._last_processed_result = None
     
-

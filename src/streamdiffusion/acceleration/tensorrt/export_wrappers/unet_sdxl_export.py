@@ -11,6 +11,7 @@ from ....model_detection import (
     detect_model,
 )
 import logging
+from streamdiffusion.device_utils import getDevice
 logger = logging.getLogger(__name__)
 
 # Handle different diffusers versions for CLIPTextModel import
@@ -168,10 +169,12 @@ class SDXLConditioningHandler:
         
         return spec
     
-    def create_sample_conditioning(self, batch_size: int = 1, device: str = 'cuda') -> Dict[str, torch.Tensor]:
+    def create_sample_conditioning(self, batch_size: int = 1, device: Optional[Union[str, torch.device]] = None) -> Dict[str, torch.Tensor]:
         """Create sample conditioning tensors for testing/export"""
         spec = self.get_conditioning_spec()
         dtype = torch.float16
+        if device is None:
+            device = getDevice()
         
         conditioning = {
             'encoder_hidden_states': torch.randn(
@@ -204,7 +207,7 @@ class SDXLConditioningHandler:
         
         try:
             # Ensure model is on CUDA and in eval mode for testing
-            device = 'cuda' if torch.cuda.is_available() else 'cpu'
+            device = getDevice()
             unet_test = unet.to(device).eval()
             
             # Create test inputs on the same device

@@ -5,6 +5,7 @@ import torch.nn.functional as F
 import numpy as np
 from PIL import Image
 
+from streamdiffusion.device_utils import getDevice
 
 class BasePreprocessor(ABC):
     """
@@ -20,7 +21,7 @@ class BasePreprocessor(ABC):
             **kwargs: Preprocessor-specific parameters
         """
         self.params = kwargs
-        self.device = kwargs.get('device', 'cuda' if torch.cuda.is_available() else 'cpu')
+        self.device = kwargs.get('device', getDevice())
         self.dtype = kwargs.get('dtype', torch.float16)
     
     @classmethod

@@ -17,18 +17,20 @@ from streamdiffusion.hooks import (
 )
 from streamdiffusion.image_filter import SimilarImageFilter
 from streamdiffusion.stream_parameter_updater import StreamParameterUpdater
+from streamdiffusion.device_utils import getDevice, get_backend
 
 import logging
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+backend = get_backend()
 
 class StreamDiffusion:
     def __init__(
         self,
         pipe: StableDiffusionPipeline,
         t_index_list: List[int],
-        device: str = "cuda",
+        device: Optional[Union[str, torch.device]] = None,
         torch_dtype: torch.dtype = torch.float16,
         width: int = 512,
         height: int = 512,
@@ -39,7 +41,12 @@ class StreamDiffusion:
         normalize_prompt_weights: bool = True,
         normalize_seed_weights: bool = True,
     ) -> None:
-        self.device = torch.device(device)
+        if device is None:
+            self.device = getDevice()
+        elif isinstance(device, torch.device):
+            self.device = device
+        else:
+            self.device = torch.device(device)
         self.dtype = torch_dtype
         self.generator = None
 
@@ -863,9 +870,13 @@ class StreamDiffusion:
     def __call__(
         self, x: Union[torch.Tensor, PIL.Image.Image, np.ndarray] = None
     ) -> torch.Tensor:
-        start = torch.cuda.Event(enable_timing=True)
-        end = torch.cuda.Event(enable_timing=True)
-        start.record()
+        use_cuda_timing = backend is torch.cuda
+        if use_cuda_timing:
+            start = torch.cuda.Event(enable_timing=True)
+            end = torch.cuda.Event(enable_timing=True)
+            start.record()
+        else:
+            start_time = time.perf_counter()
         
         if x is not None:
             x = self.image_processor.preprocess(x, self.height, self.width).to(
@@ -906,9 +917,14 @@ class StreamDiffusion:
         x_output = self._apply_image_postprocessing_hooks(x_output)
 
         self.prev_image_result = x_output
-        end.record()
-        torch.cuda.synchronize()
-        inference_time = start.elapsed_time(end) / 1000
+        if use_cuda_timing:
+            end.record()
+            backend.synchronize()
+            inference_time = start.elapsed_time(end) / 1000
+        else:
+            if backend is not None:
+                backend.synchronize()
+            inference_time = time.perf_counter() - start_time
         self.inference_time_ema = 0.9 * self.inference_time_ema + 0.1 * inference_time
         
         return x_output
