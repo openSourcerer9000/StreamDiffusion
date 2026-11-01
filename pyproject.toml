@@ -1,3 +1,49 @@
+[project]
+name = "streamdiffusion"
+version = "0.1.1"
+description = "Real-time interactive image generation pipeline"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "accelerate",
+    "diffusers==0.24.0",
+    "fire",
+    "huggingface-hub==0.24.6",
+    "omegaconf",
+    "transformers==4.35.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "accelerate",
+    "colored",
+    "cuda-python",
+    "onnx==1.15.0",
+    "onnxruntime==1.16.3",
+    "protobuf==3.20.2",
+    "torch",
+    "xformers",
+]
+torch = ["accelerate", "torch"]
+tensorrt = [
+    "colored",
+    "cuda-python",
+    "onnx==1.15.0",
+    "onnxruntime==1.16.3",
+    "protobuf==3.20.2",
+]
+xformers = ["xformers"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+streamdiffusion = ["py.typed"]
+
 [tool.ruff]
 # Never enforce `E501` (line length violations).
 ignore = ["C901", "E501", "E741", "F402", "F403", "F405", "F823"]
